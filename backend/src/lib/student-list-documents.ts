@@ -95,6 +95,23 @@ export function exportFilename(
   return `${parts.join("-") || prefix}.${ext}`;
 }
 
+/** School student PDF/Excel: `SchoolName-2026-2027.pdf` — no i-CAPE prefix. */
+export function schoolStudentsFilename(
+  schoolName: string | undefined | null,
+  schoolCode: string | undefined | null,
+  ext: string,
+  olympiadYear: string = OLYMPIAD_YEAR_LABEL,
+) {
+  const schoolLabel = (schoolName?.trim() || schoolCode?.trim() || "students")
+    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const year = olympiadYear
+    .trim()
+    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `${schoolLabel || "students"}-${year || "year"}.${ext}`;
+}
+
 function escapeHtml(value: string) {
   return value
     .replace(/&/g, "&amp;")

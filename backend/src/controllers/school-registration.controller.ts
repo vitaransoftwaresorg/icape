@@ -30,6 +30,7 @@ import {
   buildStudentListPdfBuffer,
   buildStudentListPrintHtml,
   exportFilename,
+  schoolStudentsFilename,
   writeStudentListExcel,
   writeStudentListPdf,
 } from "../lib/student-list-documents";
@@ -42,6 +43,7 @@ import {
   writeIncompleteRegistrationsPdf,
 } from "../lib/incomplete-registration-documents";
 import { writeApprovedSchoolsPdf } from "../lib/schools-list-documents";
+import { writeClassProgramsPdf } from "../lib/class-programs-documents";
 import JSZip from "jszip";
 
 function zipSafeFolderName(label: string, schoolCode?: string) {
@@ -249,11 +251,11 @@ export const schoolRegistrationController = {
         school.sub,
         query,
       );
-      const filename = exportFilename("i-cape-students", "xlsx", {
-        schoolCode: students[0]?.schoolCode,
-        olympiad: query.olympiad,
-        grade: query.grade,
-      });
+      const filename = schoolStudentsFilename(
+        students[0]?.schoolName,
+        students[0]?.schoolCode,
+        "xlsx",
+      );
       await writeStudentListExcel(res, students, filename);
     } catch (err) {
       next(err);
@@ -288,11 +290,11 @@ export const schoolRegistrationController = {
         school.sub,
         query,
       );
-      const filename = exportFilename("i-cape-students", "pdf", {
-        schoolCode: students[0]?.schoolCode,
-        olympiad: query.olympiad,
-        grade: query.grade,
-      });
+      const filename = schoolStudentsFilename(
+        students[0]?.schoolName,
+        students[0]?.schoolCode,
+        "pdf",
+      );
       writeStudentListPdf(res, students, filename, {
         olympiad: query.olympiad,
         grade: query.grade,
@@ -697,10 +699,16 @@ export const adminSchoolRegistrationController = {
     try {
       const query = adminStudentsQuerySchema.parse(req.query);
       const students = await schoolRegistrationService.adminExportStudents(query);
-      const filename = exportFilename("i-cape-students", "xlsx", {
-        ...query,
-        schoolName: students[0]?.schoolName,
-      });
+      const filename = query.schoolCode
+        ? schoolStudentsFilename(
+            students[0]?.schoolName,
+            students[0]?.schoolCode || query.schoolCode,
+            "xlsx",
+          )
+        : exportFilename("i-cape-students", "xlsx", {
+            ...query,
+            schoolName: students[0]?.schoolName,
+          });
       await writeStudentListExcel(res, students, filename);
     } catch (err) {
       next(err);
@@ -727,13 +735,40 @@ export const adminSchoolRegistrationController = {
     try {
       const query = adminStudentsQuerySchema.parse(req.query);
       const students = await schoolRegistrationService.adminExportStudents(query);
-      const filename = exportFilename("i-cape-students", "pdf", {
-        ...query,
-        schoolName: students[0]?.schoolName,
-      });
+      const filename = query.schoolCode
+        ? schoolStudentsFilename(
+            students[0]?.schoolName,
+            students[0]?.schoolCode || query.schoolCode,
+            "pdf",
+          )
+        : exportFilename("i-cape-students", "pdf", {
+            ...query,
+            schoolName: students[0]?.schoolName,
+          });
       writeStudentListPdf(res, students, filename, {
         olympiad: query.olympiad,
         grade: query.grade,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async exportClassProgramsPdf(req: Request, res: Response, next: NextFunction) {
+    try {
+      const query = adminStudentsQuerySchema.parse(req.query);
+      const schools =
+        await schoolRegistrationService.adminClassProgramsSummary(query);
+      if (schools.length === 0) {
+        throw new AppError("No class program data for the selected filters", 404);
+      }
+      await writeClassProgramsPdf(res, schools, {
+        olympiad: query.olympiad,
+        grade: query.grade,
+        schoolCode: query.schoolCode || schools[0]?.schoolCode,
+        schoolName:
+          schools.length === 1 ? schools[0]?.schoolName : undefined,
+        q: query.q,
       });
     } catch (err) {
       next(err);
@@ -775,12 +810,11 @@ export const adminSchoolRegistrationController = {
         }
         usedFolders.add(folder);
 
-        const pdfName = exportFilename("students", "pdf", {
-          schoolName: school.schoolName,
-          schoolCode: school.schoolCode,
-          olympiad: query.olympiad,
-          grade: query.grade,
-        });
+        const pdfName = schoolStudentsFilename(
+          school.schoolName,
+          school.schoolCode,
+          "pdf",
+        );
         zip.file(`${folder}/${pdfName}`, buffer);
       }
 

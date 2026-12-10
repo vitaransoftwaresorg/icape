@@ -33,6 +33,23 @@ import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { getApiUrl } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+function filenameFromContentDisposition(
+  header: string | null,
+  fallback: string,
+) {
+  if (!header) return fallback;
+  const utf = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (utf?.[1]) {
+    try {
+      return decodeURIComponent(utf[1].trim());
+    } catch {
+      /* fall through */
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(header);
+  return plain?.[1]?.trim() || fallback;
+}
+
 type StudentRow = {
   id: string;
   registrationNumber: string;
@@ -195,6 +212,7 @@ function AdminStudentsPageInner() {
   const [printBusy, setPrintBusy] = useState(false);
   const [printError, setPrintError] = useState("");
   const [zipBusy, setZipBusy] = useState(false);
+  const [classProgramsBusy, setClassProgramsBusy] = useState(false);
   const debouncedQ = useDebouncedValue(q, 300);
   const appliedQ = debouncedQ.trim();
 
@@ -337,7 +355,10 @@ function AdminStudentsPageInner() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "i-cape-students-by-school.zip";
+      a.download = filenameFromContentDisposition(
+        res.headers.get("Content-Disposition"),
+        "i-cape-students-by-school.zip",
+      );
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -346,6 +367,47 @@ function AdminStudentsPageInner() {
       setPrintError("Could not download school PDF zip");
     } finally {
       setZipBusy(false);
+    }
+  }
+
+  async function downloadClassProgramsPdf() {
+    clearExportError();
+    setPrintError("");
+    setClassProgramsBusy(true);
+    try {
+      const res = await fetch(
+        `${getApiUrl()}/admin/school-registrations/students/export.class-programs.pdf?${studentsExportParams()}`,
+        { credentials: "include" },
+      );
+      if (!res.ok) {
+        let message = "Could not export class programs";
+        try {
+          const body = (await res.json()) as { message?: string };
+          if (body.message?.trim()) message = body.message.trim();
+        } catch {
+          /* keep default */
+        }
+        setPrintError(message);
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filenameFromContentDisposition(
+        res.headers.get("Content-Disposition"),
+        applied.schoolName
+          ? `${applied.schoolName.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "")}-2026-2027-class-programs.pdf`
+          : "i-cape-class-programs-2026-2027.pdf",
+      );
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setPrintError("Could not export class programs");
+    } finally {
+      setClassProgramsBusy(false);
     }
   }
 
@@ -660,7 +722,7 @@ function AdminStudentsPageInner() {
           type="button"
           size="sm"
           variant="outline"
-          disabled={printBusy || exportBusy || zipBusy}
+          disabled={printBusy || exportBusy || zipBusy || classProgramsBusy}
           onClick={() => void openPrintPreview()}
         >
           <Printer className="size-4" aria-hidden />
@@ -670,7 +732,7 @@ function AdminStudentsPageInner() {
           type="button"
           size="sm"
           variant="outline"
-          disabled={zipBusy || exportBusy || printBusy}
+          disabled={zipBusy || exportBusy || printBusy || classProgramsBusy}
           onClick={() => void downloadAllSchoolsPdfZip()}
           title="Download a ZIP with one PDF per school"
         >
@@ -679,9 +741,20 @@ function AdminStudentsPageInner() {
         </Button>
         <Button
           type="button"
+          size="sm"
+          variant="outline"
+          disabled={classProgramsBusy || exportBusy || zipBusy || printBusy}
+          onClick={() => void downloadClassProgramsPdf()}
+          title="PDF of IMO / ISO / IEO counts by class for each school"
+        >
+          <Download className="size-4" aria-hidden />
+          {classProgramsBusy ? "Preparing…" : "Export class programs"}
+        </Button>
+        <Button
+          type="button"
           variant="accent"
           size="sm"
-          disabled={exportBusy || zipBusy}
+          disabled={exportBusy || zipBusy || classProgramsBusy}
           onClick={() => void startExport("pdf")}
         >
           <Download className="size-4" aria-hidden />
