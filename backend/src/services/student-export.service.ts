@@ -17,6 +17,7 @@ import { sendStudentExportReadyEmail } from "../lib/mail";
 import {
   createStudentListPdfFileWriter,
   olympiadFlags,
+  schoolStudentsFilename,
 } from "../lib/student-list-documents";
 import {
   deleteObject,
@@ -60,8 +61,6 @@ async function buildStudentExportFileName(
   stamp: string,
   ext: string,
 ) {
-  const parts: string[] = [];
-
   if (filters.schoolCode?.trim()) {
     const school = await prisma.schoolRegistration.findFirst({
       where: {
@@ -71,20 +70,19 @@ async function buildStudentExportFileName(
       select: { schoolName: true, schoolCode: true },
       orderBy: { updatedAt: "desc" },
     });
-    const schoolLabel =
-      school?.schoolName?.trim() ||
-      school?.schoolCode?.trim() ||
-      filters.schoolCode.trim();
-    parts.push(slugFilePart(schoolLabel) || "school");
-  } else {
-    parts.push("i-cape-students");
+    return schoolStudentsFilename(
+      school?.schoolName,
+      school?.schoolCode || filters.schoolCode,
+      ext,
+      CURRENT_OLYMPIAD_YEAR,
+    );
   }
 
+  const parts = ["i-cape-students"];
   if (filters.olympiad) parts.push(filters.olympiad);
   if (filters.grade != null) parts.push(`G${filters.grade}`);
   parts.push(stamp);
-
-  return `${parts.filter(Boolean).join("-")}.${ext}`;
+  return `${parts.filter(Boolean).map(slugFilePart).filter(Boolean).join("-")}.${ext}`;
 }
 
 function parseFilters(raw: unknown): StudentExportFilters {

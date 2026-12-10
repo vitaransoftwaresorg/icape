@@ -135,6 +135,10 @@ adminSchoolRegistrationRouter.get(
   adminSchoolRegistrationController.exportStudentsPdfZip,
 );
 adminSchoolRegistrationRouter.get(
+  "/students/export.class-programs.pdf",
+  adminSchoolRegistrationController.exportClassProgramsPdf,
+);
+adminSchoolRegistrationRouter.get(
   "/students/export.print",
   adminSchoolRegistrationController.exportStudentsPrint,
 );

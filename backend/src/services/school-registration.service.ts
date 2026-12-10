@@ -1753,6 +1753,118 @@ export const schoolRegistrationService = {
     return schools;
   },
 
+  /**
+   * Per-school class summary: how many IMO / ISO / IEO entries (and students)
+   * in each grade. Uses groupBy so full student rows are never loaded.
+   */
+  async adminClassProgramsSummary(input: {
+    q?: string;
+    schoolCode?: string;
+    grade?: number;
+    olympiad?: "IMO" | "ISO" | "IEO";
+    olympiadYear?: string;
+    status?: RegistrationStatus;
+  }) {
+    const studentWhere = this.buildAdminStudentWhere(input);
+
+    const [studentRows, imoRows, isoRows, ieoRows] = await Promise.all([
+      prisma.registrationStudent.groupBy({
+        by: ["schoolRegistrationId", "grade"],
+        where: studentWhere,
+        _count: { _all: true },
+      }),
+      prisma.registrationStudent.groupBy({
+        by: ["schoolRegistrationId", "grade"],
+        where: { ...studentWhere, imo: true },
+        _count: { _all: true },
+      }),
+      prisma.registrationStudent.groupBy({
+        by: ["schoolRegistrationId", "grade"],
+        where: { ...studentWhere, iso: true },
+        _count: { _all: true },
+      }),
+      prisma.registrationStudent.groupBy({
+        by: ["schoolRegistrationId", "grade"],
+        where: { ...studentWhere, ieo: true },
+        _count: { _all: true },
+      }),
+    ]);
+
+    if (studentRows.length === 0) return [];
+
+    const countOf = (value: unknown) => Number(value ?? 0);
+    const key = (schoolId: string, grade: number) => `${schoolId}::${grade}`;
+    const imoMap = new Map<string, number>(
+      imoRows.map((r) => [
+        key(r.schoolRegistrationId, r.grade),
+        countOf(r._count._all),
+      ]),
+    );
+    const isoMap = new Map<string, number>(
+      isoRows.map((r) => [
+        key(r.schoolRegistrationId, r.grade),
+        countOf(r._count._all),
+      ]),
+    );
+    const ieoMap = new Map<string, number>(
+      ieoRows.map((r) => [
+        key(r.schoolRegistrationId, r.grade),
+        countOf(r._count._all),
+      ]),
+    );
+
+    type GradeSummary = {
+      grade: number;
+      studentCount: number;
+      imoCount: number;
+      isoCount: number;
+      ieoCount: number;
+    };
+    const bySchool = new Map<string, GradeSummary[]>();
+
+    for (const row of studentRows) {
+      const k = key(row.schoolRegistrationId, row.grade);
+      const gradeRow: GradeSummary = {
+        grade: Number(row.grade),
+        studentCount: countOf(row._count._all),
+        imoCount: imoMap.get(k) ?? 0,
+        isoCount: isoMap.get(k) ?? 0,
+        ieoCount: ieoMap.get(k) ?? 0,
+      };
+      const list = bySchool.get(row.schoolRegistrationId);
+      if (list) list.push(gradeRow);
+      else bySchool.set(row.schoolRegistrationId, [gradeRow]);
+    }
+
+    const schools = await prisma.schoolRegistration.findMany({
+      where: { id: { in: [...bySchool.keys()] } },
+      select: {
+        id: true,
+        schoolCode: true,
+        schoolName: true,
+        city: true,
+        state: true,
+      },
+      orderBy: { schoolName: "asc" },
+    });
+
+    return schools.map(
+      (school: {
+        id: string;
+        schoolCode: string;
+        schoolName: string;
+        city: string;
+        state: string;
+      }) => ({
+        schoolCode: school.schoolCode,
+        schoolName: school.schoolName,
+        city: school.city,
+        state: school.state,
+        grades: (bySchool.get(school.id) || []).sort((a, b) => a.grade - b.grade),
+      }),
+    );
+  },
+
   async adminExportStudents(
     input: {
       q?: string;
